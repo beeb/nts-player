@@ -90,7 +90,7 @@ reference for the toolchain setup. TL;DR:
 
    ```sh
    cargo install espup --locked
-   espup install
+   espup install --toolchain-version 1.98.1.0
    ```
 
 4. Activate the environment from `espup`. **This has to be done in every new shell**:
