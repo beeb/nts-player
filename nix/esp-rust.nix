@@ -7,8 +7,8 @@
   libxml2_13,
 }:
 let
-  version = "1.97.0.0";
-  clangVersion = "esp-20.1.1_20250829";
+  version = "1.98.1.0";
+  clangVersion = "esp-21.1.3_20260408";
   rustBuild = "https://github.com/esp-rs/rust-build/releases/download/v${version}";
 in
 stdenv.mkDerivation {
@@ -18,15 +18,15 @@ stdenv.mkDerivation {
   srcs = [
     (fetchurl {
       url = "${rustBuild}/rust-${version}-x86_64-unknown-linux-gnu.tar.xz";
-      hash = "sha256-qZv+5pIh6f9thjiPaBHuaIzUBeagQAo80XhOjUY+nZk=";
+      hash = "sha256-u38+zDa3QdyfVlVGKST+k6hiDXw0nFn5moZIkoztmpo=";
     })
     (fetchurl {
       url = "${rustBuild}/rust-src-${version}.tar.xz";
-      hash = "sha256-Vo1oi5+PMy7E0EZXVE+tI+mc4R6ebPWDWXnmiijGi3M=";
+      hash = "sha256-wZ5aQKYl32SEVKlyovsvMDFE1CcEraeHzco6D1nKDMw=";
     })
     (fetchurl {
       url = "https://github.com/espressif/llvm-project/releases/download/${clangVersion}/libs-clang-${clangVersion}-x86_64-linux-gnu.tar.xz";
-      hash = "sha256-ASjiqGsmLj7fzgJgNO3gfi9FcysQxsuKxSLI9Mcr79g=";
+      hash = "sha256-x1QG9fCh/paSzfbmYoy73z8l5XIbtY1eVUDqdW0Rl/M=";
     })
   ];
   sourceRoot = ".";
