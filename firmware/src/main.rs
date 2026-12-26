@@ -7,7 +7,11 @@ use std::{
 use anyhow::Result;
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
-    hal::{peripherals::Peripherals, reset::restart},
+    hal::{
+        gpio::Pin,
+        peripherals::Peripherals,
+        reset::{ResetReason, restart},
+    },
     nvs::EspDefaultNvsPartition,
     wifi::{BlockingWifi, EspWifi},
 };
@@ -17,10 +21,10 @@ use crate::{
     audio::Player,
     buffer::RingBuffer,
     dac::{Dac, DacPins, I2sPins},
-    input::{InputPins, Ui},
+    input::{InputPins, Ui, deep_sleep},
     led::{Color, Led, Ring},
     ota::Ota,
-    settings::Settings,
+    settings::{Power, Settings},
     status::{State, Status},
     stream::{Stream, Tuner},
     wifi::Credentials,
@@ -74,16 +78,29 @@ fn main() {
     }
 }
 
-/// Run the app, storing the LED in `led` so that `main` can still use it on error.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the startup sequence reads best in one place"
-)]
+/// Run the app.
+#[expect(clippy::too_many_lines)]
 fn run(led: &mut Option<Arc<Led>>, status: &Arc<Status>) -> Result<()> {
     let peripherals = Peripherals::take()?;
     let led = led.insert(Arc::new(Led::new(peripherals.pins.gpio38)?));
     let nvs = EspDefaultNvsPartition::take()?;
-    let settings = Settings::load(nvs.clone())?;
+    let mut settings = Settings::load(nvs.clone())?;
+    let mut ring = Ring::new(peripherals.pins.gpio21, peripherals.pins.gpio13)?;
+    if settings.power == Power::Sleep {
+        if matches!(
+            ResetReason::get(),
+            ResetReason::PowerOn | ResetReason::Brownout
+        ) {
+            log::info!("power is back, sleeping until a knob press");
+            ring.pulse(Color::WIFI)?;
+            ring.shutdown()?;
+            return deep_sleep(peripherals.pins.gpio12.pin());
+        }
+        settings.power = Power::On;
+        if let Err(e) = settings.save(nvs.clone()) {
+            log::warn!("could not save settings: {e:?}");
+        }
+    }
     let tuner = Arc::new(Tuner::new(settings.station));
     let buffer = Arc::new(RingBuffer::new(BUFFER_SIZE));
     let dac = Arc::new(Dac::new(
@@ -112,7 +129,7 @@ fn run(led: &mut Option<Arc<Led>>, status: &Arc<Status>) -> Result<()> {
             boot: peripherals.pins.gpio0.degrade_input(),
         },
         led.clone(),
-        Ring::new(peripherals.pins.gpio21, peripherals.pins.gpio13)?,
+        ring,
         tuner.clone(),
         buffer.clone(),
         dac.clone(),

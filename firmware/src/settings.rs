@@ -44,6 +44,20 @@ impl Volume {
     }
 }
 
+/// The power state we persist to be able to restore it after power loss.
+///
+/// The values are stored in NVS.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Power {
+    On = 0,
+
+    /// Turned off from HA, wifi stays on.
+    Standby = 1,
+
+    /// Deep sleep after a long press.
+    Sleep = 2,
+}
+
 /// User settings saved in NVS.
 #[derive(Clone, Copy)]
 pub struct Settings {
@@ -51,6 +65,8 @@ pub struct Settings {
     pub station: u8,
 
     pub volume: Volume,
+
+    pub power: Power,
 }
 
 impl Settings {
@@ -62,13 +78,23 @@ impl Settings {
             .filter(|&s| s < STATION_COUNT)
             .unwrap_or(0);
         let volume = nvs.get_u8("volume")?.map_or(Volume::DEFAULT, Volume::new);
-        Ok(Self { station, volume })
+        let power = match nvs.get_u8("power")? {
+            Some(1) => Power::Standby,
+            Some(2) => Power::Sleep,
+            _ => Power::On,
+        };
+        Ok(Self {
+            station,
+            volume,
+            power,
+        })
     }
 
     pub fn save(self, nvs: EspDefaultNvsPartition) -> Result<()> {
         let nvs = EspNvs::new(nvs, NAMESPACE, true)?;
         nvs.set_u8("station", self.station)?;
         nvs.set_u8("volume", self.volume.get())?;
+        nvs.set_u8("power", self.power as u8)?;
         Ok(())
     }
 }
