@@ -16,6 +16,12 @@ use crate::{prelude::OrPanic, settings::Volume, stream::LIVE_STATIONS};
 /// This is 2 ticks at 100 Hz, because a 1 tick delay can end right away.
 const RAIL_RISE_MS: u32 = 20;
 
+/// Number of steps of [`PULSE_STEP_MS`] to fade in, and again to fade out.
+const PULSE_STEPS: u8 = 75;
+
+/// Duration of one step of the pulse, in milliseconds.
+const PULSE_STEP_MS: u32 = 10;
+
 /// Number of LEDs on the ring.
 pub const RING_LEDS: u8 = 18;
 
@@ -186,6 +192,15 @@ impl Ring {
             return self.dot(BAR_START, Color::VOLUME.scale(VOLUME_ZERO));
         }
         self.bar(volume, Color::VOLUME)
+    }
+
+    /// Fade all LEDs in and out once.
+    pub fn pulse(&mut self, color: Color) -> Result<()> {
+        for step in (0..PULSE_STEPS).chain((0..PULSE_STEPS).rev()) {
+            self.all(color.scale(f32::from(step) / f32::from(PULSE_STEPS)))?;
+            FreeRtos::delay_ms(PULSE_STEP_MS);
+        }
+        Ok(())
     }
 
     /// Scale all following writes by `level`, from 0 to 1, to dim the whole ring.

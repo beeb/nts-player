@@ -8,7 +8,7 @@ use anyhow::Result;
 use esp_idf_svc::{
     hal::{
         delay::FreeRtos,
-        gpio::{AnyInputPin, Input, Pin, PinDriver, Pull},
+        gpio::{AnyInputPin, Input, Pin, PinDriver, PinId, Pull},
         pcnt::{
             PcntUnitDriver,
             config::{
@@ -31,7 +31,7 @@ use crate::{
     dac::Dac,
     led::{Color, Led, RING_LEDS, Ring},
     prelude::OrPanic,
-    settings::{Settings, Volume},
+    settings::{Power, Settings, Volume},
     status::{State, Status},
     stream::{STATION_COUNT, Tuner},
 };
@@ -210,6 +210,9 @@ impl Ui {
     }
 
     fn run(mut self) -> Result<()> {
+        if self.settings.power == Power::Standby {
+            self.standby()?;
+        }
         loop {
             FreeRtos::delay_ms(POLL_DELAY_MS);
             while let Ok(cmd) = self.commands.try_recv() {
@@ -349,6 +352,11 @@ impl Ui {
             self.buffer.clear();
             self.tuner.set(self.settings.station);
         }
+        self.save();
+    }
+
+    /// Save the settings, logging any error.
+    fn save(&self) {
         if let Err(e) = self.settings.save(self.nvs.clone()) {
             log::warn!("could not save settings: {e:?}");
         }
@@ -422,12 +430,16 @@ impl Ui {
         self.led.set(Color::OFF)?;
         self.mode = Mode::Station;
         self.standby = true;
+        self.settings.power = Power::Standby;
+        self.save();
         Ok(())
     }
 
     /// Wait for the knob release and enter deep sleep, a knob press wakes the device.
     fn sleep(&mut self) -> Result<()> {
         log::info!("long press, going to sleep");
+        self.settings.power = Power::Sleep;
+        self.save();
         if !self.standby {
             self.dac.power_down()?;
         }
@@ -445,18 +457,14 @@ impl Ui {
         // a bounce at sleep start would wake the device right away
         FreeRtos::delay_ms(DEBOUNCE_TICKS * POLL_DELAY_MS);
         unsafe { esp_wifi_stop() };
-        let pin = self.push.pin.pin().into();
-        esp!(unsafe { rtc_gpio_pullup_en(pin) })?;
-        esp!(unsafe { esp_sleep_enable_ext0_wakeup(pin, 0) })?;
-        unsafe { esp_deep_sleep_start() }
+        deep_sleep(self.push.pin.pin())
     }
 
     /// Leave standby by restarting, which starts the DAC and the stream again.
-    fn wake(&self) -> ! {
+    fn wake(&mut self) -> ! {
         log::info!("waking up");
-        if self.changed_at.is_some() {
-            self.commit();
-        }
+        self.settings.power = Power::On;
+        self.save();
         restart();
     }
 
@@ -635,6 +643,14 @@ impl Switch {
         self.pressed = !self.pressed;
         Some(self.pressed)
     }
+}
+
+/// Enter deep sleep, a low level on the `push` pin wakes the device.
+pub fn deep_sleep(push: PinId) -> Result<()> {
+    let pin = push.into();
+    esp!(unsafe { rtc_gpio_pullup_en(pin) })?;
+    esp!(unsafe { esp_sleep_enable_ext0_wakeup(pin, 0) })?;
+    unsafe { esp_deep_sleep_start() }
 }
 
 /// Pulse level for [`Color::scale`] at `t`, a triangle wave from 1 down to [`PULSE_MIN`] and back.
